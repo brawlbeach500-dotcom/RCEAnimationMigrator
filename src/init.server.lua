@@ -40,8 +40,8 @@ local MAX_ATTEMPTS = 8 -- attempts per animation before it is reported as failed
 local RETRY_BASE_DELAY = 2 -- seconds; backoff starts here (2s, 4s, 8s, 16s, 30s)
 local RETRY_MAX_DELAY = 30 -- seconds; backoff never waits longer than this
 
--- Version check. PLUGIN_VERSION must match the release tag on GitHub (v1.0.4).
-local PLUGIN_VERSION = "1.0.4"
+-- Version check. PLUGIN_VERSION must match the release tag on GitHub (v1.0.5).
+local PLUGIN_VERSION = "1.0.5"
 local UPDATE_REPO = "brawlbeach500-dotcom/RCEAnimationMigrator"
 local UPDATE_API_URL = "https://api.github.com/repos/" .. UPDATE_REPO .. "/releases/latest"
 local UPDATE_PAGE_URL = "https://github.com/" .. UPDATE_REPO .. "/releases/latest"
@@ -1089,7 +1089,6 @@ local function fetchLatestVersion(): (string?, string?)
 			Method = "GET",
 			Headers = {
 				Accept = "application/vnd.github+json",
-				["User-Agent"] = "RCEAnimationMigrator/" .. PLUGIN_VERSION,
 			},
 		})
 	end)
