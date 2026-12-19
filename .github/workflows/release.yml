@@ -57,6 +57,15 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Write release version into the plugin source
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          sed -i -E "s/^local PLUGIN_VERSION = \"[0-9]+\.[0-9]+\.[0-9]+\"/local PLUGIN_VERSION = \"${ver}\"/" src/init.server.lua
+          grep -n '^local PLUGIN_VERSION' src/init.server.lua
+
       - name: Install Rojo
         env:
           GH_TOKEN: ${{ github.token }}

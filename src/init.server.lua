@@ -13,6 +13,10 @@
 --   4. "Start Migration" -> confirm -> migration runs immediately with
 --      live progress, retries, and visible errors.
 --
+-- The plugin also checks GitHub for the latest release. When this build is
+-- older than the latest release, the panel says so and Start Migration is
+-- blocked until the local plugin is replaced with the new build.
+--
 -- Publishes up to MAX_PARALLEL animations at a time for maximum speed.
 -- Temporary errors (rate limits, network) retry inside the run with
 -- backoff, so rate limits only add delay, they do not fail items. An item
@@ -25,6 +29,7 @@
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local AssetService = game:GetService("AssetService")
+local HttpService = game:GetService("HttpService")
 
 local SOURCE_PATH = { "Animations To Reupload" } -- relative to ReplicatedFirst
 local DEST_PATH = { "RCE_Engine", "Animations" } -- relative to ReplicatedStorage
@@ -34,6 +39,13 @@ local PUBLISH_INTERVAL = 0.05 -- seconds between uploads on the same worker
 local MAX_ATTEMPTS = 8 -- attempts per animation before it is reported as failed
 local RETRY_BASE_DELAY = 2 -- seconds; backoff starts here (2s, 4s, 8s, 16s, 30s)
 local RETRY_MAX_DELAY = 30 -- seconds; backoff never waits longer than this
+
+-- Version check. PLUGIN_VERSION must match the release tag on GitHub (v1.0.4).
+local PLUGIN_VERSION = "1.0.4"
+local UPDATE_REPO = "brawlbeach500-dotcom/RCEAnimationMigrator"
+local UPDATE_API_URL = "https://api.github.com/repos/" .. UPDATE_REPO .. "/releases/latest"
+local UPDATE_PAGE_URL = "https://github.com/" .. UPDATE_REPO .. "/releases/latest"
+local UPDATE_CHECK_COOLDOWN = 600 -- seconds; minimum wait between automatic GitHub checks
 
 ----------------------------------------------------------------------
 -- Settings persistence
@@ -564,9 +576,10 @@ addStroke(recheckButton, "BORDER")
 
 local apiRow = makeCheckRow(checksPanel, 2, "Publish API: AssetService:CreatePlatformContentAsync")
 
-local destRow = makeCheckRow(checksPanel, 3, "Destination and place ownership")
-local sourceRow = makeCheckRow(checksPanel, 4, ("Source folder: ReplicatedFirst/%s"):format(table.concat(SOURCE_PATH, "/")))
-local scanRow = makeCheckRow(checksPanel, 5, "Animations to migrate")
+local updateRow = makeCheckRow(checksPanel, 3, ("Plugin version: latest GitHub release (this build is v%s)"):format(PLUGIN_VERSION))
+local destRow = makeCheckRow(checksPanel, 4, "Destination and place ownership")
+local sourceRow = makeCheckRow(checksPanel, 5, ("Source folder: ReplicatedFirst/%s"):format(table.concat(SOURCE_PATH, "/")))
+local scanRow = makeCheckRow(checksPanel, 6, "Animations to migrate")
 
 -- Start button
 local startButton = makeButton(mainView, "Start Migration", UDim2.new(1, 0, 0, 44), "ACCENT_DIM")
@@ -876,6 +889,14 @@ local cancelRequested = false
 local permissionState: string? = nil
 local apiOk = false
 
+-- Update check state: "ok" (on the latest release), "outdated" (GitHub has
+-- a newer release), "unknown" (GitHub could not be read), or nil before
+-- the first check.
+local updateState: string? = nil
+local updateDetail = ""
+local latestVersion: string? = nil
+local lastUpdateCheck = 0
+
 ----------------------------------------------------------------------
 -- Path and asset helpers
 ----------------------------------------------------------------------
@@ -1017,6 +1038,110 @@ local function refreshPermission()
 	print(("[RCE Migrator] Upload permission probe: %s (%s)"):format(state, detail))
 end
 
+----------------------------------------------------------------------
+-- Update check (latest GitHub release)
+----------------------------------------------------------------------
+
+-- Accepts "v1.0.4" or "1.0.4" and returns {1, 0, 4}. Returns nil when the
+-- text has no version number.
+local function parseVersion(text: string): { number }?
+	local clean = string.match(text, "(%d+%.%d+%.%d+)")
+	if not clean then
+		return nil
+	end
+	local parts: { number } = {}
+	for digits in string.gmatch(clean, "%d+") do
+		table.insert(parts, tonumber(digits) or 0)
+	end
+	return parts
+end
+
+-- 1 when a is newer, -1 when a is older, 0 when equal, nil when a version
+-- cannot be read.
+local function compareVersions(a: string, b: string): number?
+	local pa = parseVersion(a)
+	local pb = parseVersion(b)
+	if not pa or not pb then
+		return nil
+	end
+	for i = 1, 3 do
+		local x = pa[i] or 0
+		local y = pb[i] or 0
+		if x > y then
+			return 1
+		elseif x < y then
+			return -1
+		end
+	end
+	return 0
+end
+
+local function formatVersion(tag: string): string
+	return string.match(tag, "(%d+%.%d+%.%d+)") or tag
+end
+
+-- Reads the latest release tag from GitHub. Returns (version, nil) on
+-- success or (nil, reason) when GitHub cannot be read.
+local function fetchLatestVersion(): (string?, string?)
+	local ok, response = pcall(function()
+		return HttpService:RequestAsync({
+			Url = UPDATE_API_URL,
+			Method = "GET",
+			Headers = {
+				Accept = "application/vnd.github+json",
+				["User-Agent"] = "RCEAnimationMigrator/" .. PLUGIN_VERSION,
+			},
+		})
+	end)
+	if not ok then
+		return nil, tostring(response)
+	end
+	if type(response) ~= "table" then
+		return nil, "unexpected response"
+	end
+	if not response.Success then
+		return nil, ("GitHub returned HTTP %s"):format(tostring(response.StatusCode))
+	end
+	local bodyOk, data = pcall(function()
+		return HttpService:JSONDecode(response.Body)
+	end)
+	if not bodyOk or type(data) ~= "table" then
+		return nil, "could not read the GitHub response"
+	end
+	local tag = data.tag_name
+	if type(tag) ~= "string" or tag == "" then
+		return nil, "no release tag on GitHub"
+	end
+	return formatVersion(tag), nil
+end
+
+-- Checks GitHub and sets updateState. A failed check never blocks the
+-- migration: it only shows a warning, so the plugin still works offline.
+local function refreshUpdate()
+	lastUpdateCheck = os.time()
+	local latest, err = fetchLatestVersion()
+	if latest == nil then
+		updateState = "unknown"
+		updateDetail = err or "unknown error"
+		latestVersion = nil
+		print(("[RCE Migrator] Update check failed: %s"):format(updateDetail))
+		return
+	end
+	latestVersion = latest
+	local cmp = compareVersions(PLUGIN_VERSION, latest)
+	if cmp == nil then
+		updateState = "unknown"
+		updateDetail = ("could not compare versions (v%s vs v%s)"):format(PLUGIN_VERSION, latest)
+	elseif cmp < 0 then
+		updateState = "outdated"
+		updateDetail = ("you have v%s, latest is v%s"):format(PLUGIN_VERSION, latest)
+	else
+		updateState = "ok"
+		updateDetail = ("v%s is the latest version."):format(PLUGIN_VERSION)
+	end
+	print(("[RCE Migrator] Update check: %s (%s)"):format(updateState, updateDetail))
+end
+
 local function formatDuration(seconds: number): string
 	seconds = math.max(0, math.floor(seconds))
 	local m = seconds // 60
@@ -1097,6 +1222,17 @@ local function isReady(): (boolean, string)
 	if not isApiAvailable() then
 		return false, "CreatePlatformContentAsync is not available. Update Roblox Studio and restart it."
 	end
+	if updateState == nil then
+		return false, "checking for the latest plugin version..."
+	end
+	if updateState == "outdated" then
+		return false,
+			("this plugin version (v%s) is old. Update to v%s before you continue: download the latest release from %s, replace your local plugin, then restart Studio. Old versions may not work correctly."):format(
+				PLUGIN_VERSION,
+				latestVersion or "the latest",
+				UPDATE_PAGE_URL
+			)
+	end
 	if permissionState == nil then
 		return false, "checking the upload permission..."
 	end
@@ -1148,6 +1284,38 @@ local function refreshChecks()
 			apiRow.action.Text = "Copy steps"
 		end
 		apiRow.action.Visible = true
+	end
+
+	-- 1b. Plugin version: must be the latest GitHub release
+	if updateState == "outdated" then
+		setCheckRow(
+			updateRow,
+			"fail",
+			("Update required: %s. Old versions may not work correctly. Download the latest release (%s), replace your local plugin, then restart Studio."):format(
+				updateDetail,
+				UPDATE_PAGE_URL
+			)
+		)
+	elseif updateState == "ok" then
+		setCheckRow(
+			updateRow,
+			"ok",
+			(updateDetail ~= "" and updateDetail or ("v%s is the latest version."):format(PLUGIN_VERSION))
+		)
+	elseif updateState == "unknown" then
+		setCheckRow(
+			updateRow,
+			"warn",
+			("Could not check GitHub for the latest version (%s). You can continue, but old versions may not work correctly."):format(
+				updateDetail
+			)
+		)
+	else
+		setCheckRow(updateRow, "pending", "Checking GitHub for the latest version...")
+	end
+	updateRow.action.Visible = updateState == "outdated"
+	if updateRow.action.Text ~= "Copied" then
+		updateRow.action.Text = "Copy link"
 	end
 
 	-- 2. Destination and place ownership
@@ -1898,6 +2066,22 @@ onClick(apiRow.action, function()
 	end
 end)
 
+onClick(updateRow.action, function()
+	local copied = pcall(function()
+		(setclipboard :: any)(UPDATE_PAGE_URL)
+	end)
+	if copied then
+		updateRow.action.Text = "Copied"
+		task.delay(2, function()
+			if updateRow.action.Parent ~= nil then
+				updateRow.action.Text = "Copy link"
+			end
+		end)
+	else
+		print("[RCE Migrator] " .. UPDATE_PAGE_URL)
+	end
+end)
+
 onClick(destRow.action, function()
 	if not GAME_OWNER_ID then
 		return
@@ -1929,6 +2113,7 @@ end)
 onClick(recheckButton, function()
 	task.spawn(function()
 		refreshPermission()
+		refreshUpdate()
 		if sourceDirty or not scanDone then
 			rescan()
 		else
@@ -2050,6 +2235,9 @@ widget:GetPropertyChangedSignal("Enabled"):Connect(function()
 	if widget.Enabled and not isRunning then
 		task.spawn(function()
 			refreshPermission()
+			if updateState == nil or (os.time() - lastUpdateCheck) > UPDATE_CHECK_COOLDOWN then
+				refreshUpdate()
+			end
 			if sourceDirty or not scanDone then
 				rescan()
 			else
@@ -2082,6 +2270,7 @@ refreshDestinationButtons()
 rescan()
 task.spawn(function()
 	refreshPermission()
+	refreshUpdate()
 	if widget.Enabled and not isRunning and mainView.Visible then
 		refreshAll()
 	end

@@ -181,6 +181,12 @@ what is missing:
   instructions to the clipboard. Turn the setting on and click **Re-check**.
 - **Destination and place ownership:** detects whether the place belongs to a Group. A wrong
   destination shows a **Use this Group** button that sets the correct Group ID in one click.
+- **Plugin version (GitHub update check):** asks GitHub for the latest release of this repo and
+  compares it with the build you have. When a newer release exists, the check turns red,
+  **Start Migration** is blocked, and a **Copy link** button copies the releases page URL. Old
+  versions may not work correctly, so download the latest release, replace your local plugin,
+  and restart Studio. If GitHub cannot be reached (offline, rate limit), the check turns yellow
+  with a warning and the migration still works.
 - **Source folder:** checks `ReplicatedFirst["Animations To Reupload"]`.
 - **Animations to migrate:** shows how many `KeyframeSequence` instances were found.
 
@@ -260,6 +266,18 @@ something's wrong.
 
 ## Troubleshooting
 
+**"Update required" on the plugin version check**
+Your local plugin is older than the latest GitHub release. Download the newest
+`RCEAnimationMigrator.rbxm` from https://github.com/brawlbeach500-dotcom/RCEAnimationMigrator/releases/latest,
+replace your local plugin with it (see Option B or Option C above), and restart Studio. The check
+runs again on startup and on **Re-check**. If you just published a new release yourself, make
+sure its tag is higher than `PLUGIN_VERSION` in `src/init.server.lua` (the release workflow copies
+the tag version into that line before it builds).
+
+**"Could not check GitHub for the latest version" in the plugin version check**
+The plugin could not reach GitHub (no internet, firewall, or GitHub API rate limit). You can
+still migrate. Click **Re-check** later to try the update check again.
+
 **`NotAllowed` error with `Reason = "SettingOff"` (message names "Allow Local Plugins To Create Assets")**
 Turn on **File → Studio Settings → Advanced → Allow Local Plugins To Create Assets**. If the
 plugin was open before you changed it, restart Studio. The plugin stops the run at once on this
@@ -315,7 +333,9 @@ Three workflows live under `.github/workflows/`:
 - **`release.yml`** — auto-versioning. **Every push to `main` automatically bumps the patch
   version by one** (e.g. `v1.0.1` → `v1.0.2`), builds `RCEAnimationMigrator.rbxm`, and publishes it
   as a GitHub Release with that `.rbxm` as the **only** attached file (see Option C above). You
-  don't need to tag anything yourself for normal changes.
+  don't need to tag anything yourself for normal changes. Before the build, the workflow writes
+  the release version into the `PLUGIN_VERSION` line of `src/init.server.lua`, so the built plugin
+  always knows its own version and can compare it with the latest release.
   - To push to `main` **without** cutting a release (e.g. a docs-only change), put
     `[skip release]` anywhere in the commit message.
   - To intentionally jump to a specific version instead of the automatic patch bump (a minor or
