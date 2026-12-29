@@ -7,8 +7,19 @@
 > - On that date this repository will be set to **READ-ONLY** and **ARCHIVED**.
 > - After archiving, **no further changes, bug fixes, or releases** will be published here.
 > - The automatic release workflow will **stop running**.
+> - The plugin keeps working after archiving, and the repository and its releases stay available to download.
 > - Download the latest release and make sure your local copy works **before** 30 January 2027.
 > - If you depend on this tool for ongoing work, plan a replacement or a fork before that date.
+
+---
+
+## Support
+
+Support for this plugin continues after the archive date (30 January 2027). Because of my workload,
+support may be limited and slow.
+
+- **Where to ask:** contact **prismatictobiasderallerechte** on Discord. This is the only support contact for this plugin.
+- **Please don't contact** other members or helpers in the chuhkee sell Discord, or chuhkee himself, for help with this plugin. They are not support contacts for it, so please don't reach out to them about it.
 
 ---
 
