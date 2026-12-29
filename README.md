@@ -1,5 +1,17 @@
 # RCE Animation Migrator (Studio Plugin)
 
+> # ⚠️⚠️ ARCHIVE WARNING: READ THIS FIRST ⚠️⚠️
+>
+> ## This plugin will be ARCHIVED on **30 January 2027**
+>
+> - On that date this repository will be set to **READ-ONLY** and **ARCHIVED**.
+> - After archiving, **no further changes, bug fixes, or releases** will be published here.
+> - The automatic release workflow will **stop running**.
+> - Download the latest release and make sure your local copy works **before** 30 January 2027.
+> - If you depend on this tool for ongoing work, plan a replacement or a fork before that date.
+
+---
+
 Recursively publishes `KeyframeSequence` instances from:
 
 ```
